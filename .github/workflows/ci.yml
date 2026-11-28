@@ -1,0 +1,41 @@
+# Minimal CI on Atomrock's self-hosted runners (ai-quicksetd, label atomrock-linux-x64), per the
+# 2026-11-28 policy: every pull request and every push to the default branch, never GitHub-hosted.
+# Jobs run in the Atomrock CI image (Ubuntu 24.04, non-root runner user with sudo, like GitHub's runners).
+# Generated from the repo's files; extend it with the project's real build/test as needed.
+# - C/C++ (Makefile/CMake) present: build not attempted (needs project toolchain/SDK); unverified
+# - Docker present: build not attempted (needs project toolchain/SDK); unverified
+name: ci
+on:
+  pull_request:
+  push:
+    branches:
+    - main
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -e {0}
+jobs:
+  ci:
+    name: ci (python)
+    runs-on:
+    - self-hosted
+    - linux
+    - x64
+    - atomrock-linux-x64
+    timeout-minutes: 30
+    container:
+      image: localhost:5000/atomrock/ci-ubuntu:24.04
+    steps:
+    - uses: actions/checkout@v4
+    - name: Sanity (tracked files, merge-conflict markers)
+      run: |-
+        echo "$(git ls-files | wc -l) tracked files"
+        if git grep -nIE '^(<<<<<<<|>>>>>>>) ' -- . ':(exclude)**/node_modules/**' ':(exclude)**/vendor/**'; then echo '::error::merge-conflict markers found'; exit 1; fi
+    - name: Python syntax (compileall)
+      run: git ls-files -z -- '*.py' | grep -zvE '(^|/)(node_modules|vendor|bower_components|third_party|thirdparty|3rdparty|external|externals|dist|build|out|\.next|lib/python[23]\.[0-9]+|site-packages|Pods|curl-[0-9.]+|sdk)/'
+        | xargs -0 -r python3 -m py_compile
